@@ -60,7 +60,7 @@
     <label for="kw">Keywords, one per line</label>
     <p class="hint">Optional monthly volume after a comma. The sample below is a made-up list for a roofing client in Miami.</p>
     <textarea id="kw" spellcheck="false"></textarea>
-    <div class="slider"><label for="th" style="display:inline;font-weight:500">Grouping strictness: <span id="thv"></span></label><input id="th" type="range" min="0.35" max="0.85" step="0.05" value="0.5"></div>
+    <div class="slider"><label for="th" style="display:inline;font-weight:500">Grouping strictness: <span id="thv"></span></label><input id="th" type="range" min="0.35" max="0.85" step="0.05" value="0.6"></div>
     <div class="row"><button id="go">Build page plan</button><button id="csv" class="ghost">Copy plan as CSV</button><button id="clr" class="ghost">Clear</button></div>
     <p class="hint" id="copied" role="status" style="margin-top:8px"></p>
   </section>
@@ -71,7 +71,7 @@
 </main>
 <section class="how">
   <h3>How it decides</h3>
-  <p>Each keyword is reduced to its core words, with stop words removed, plurals folded and intent words set aside. Words that appear in most of the list, like the client's own trade, are ignored for grouping because they say nothing about which page a keyword belongs on. Keywords join a cluster only when they share an intent and their core words overlap enough; the strictness slider sets how much is enough. The keyword with the most volume becomes the primary keyword. Intent words choose the page type: how, what, guide and tips make a guide; best, vs and reviews make a comparison; near me and place names make a local page; cost, price and quote make a pricing page; everything else is a service page. Two pages with the same intent whose words overlap but stay under the bar are flagged, because they are the likeliest to cannibalise each other.</p>
+  <p>Each keyword is reduced to its core words, with stop words removed, plurals folded and intent words set aside. Words that appear in most of the list, like the client's own trade, are ignored for grouping because they say nothing about which page a keyword belongs on. Keywords join a cluster only when they share an intent and their core words overlap enough; the strictness slider sets how much is enough. The keyword with the most volume becomes the primary keyword. Intent words choose the page type, in this order: best, vs and reviews make a comparison; cost, price and quote make a pricing page (so "how much does a new roof cost" is a pricing page, not a guide); how, what, guide and tips make a guide; near me and place names make a local page; everything else is a service page. Two pages with the same intent whose words overlap but stay under the bar are flagged, because they are the likeliest to cannibalise each other.</p>
   <p>It is a rough first pass an agency could run before handing the list to Adaptify's autopilot. A real version would use embeddings and SERP overlap instead of word overlap.</p>
 </section>
 <footer>Unsolicited concept by Dhruv Paleja, not affiliated with Adaptify SEO. Built as a job application for the Vibe Coder role. Portfolio: <a href="https://yatrimedia.com/#work">yatrimedia.com</a></footer>
@@ -104,9 +104,9 @@ roof financing options, 210`;
 const STOP = new Set('a an the of for to in on at and or with my your our is are do does can i you it be by from best top how what why when which vs versus cost costs price prices pricing quote quotes cheap affordable near me guide tips review reviews much'.split(' '));
 const PLACES = new Set('miami florida dade broward orlando tampa fort lauderdale'.split(' '));
 const INTENT = [
-  ['Guide', /\b(how|what|why|guide|tips|signs|ideas)\b/, 'var(--guide)'],
   ['Comparison', /\b(best|top|vs|versus|review|reviews|compare)\b/, 'var(--compare)'],
   ['Pricing page', /\b(cost|costs|price|prices|pricing|quote|cheap|affordable|financing)\b/, 'var(--price)'],
+  ['Guide', /\b(how|what|why|guide|tips|signs|ideas)\b/, 'var(--guide)'],
   ['Local page', /\b(near me)\b/, 'var(--local)'],
 ];
 const stem = w => w.length > 4 && w.endsWith('ies') ? w.slice(0,-3)+'y' : (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0,-1) : w.replace(/ing$/,'') || w);
