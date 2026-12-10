@@ -71,7 +71,7 @@
 </main>
 <section class="how">
   <h3>How it decides</h3>
-  <p>Each keyword is reduced to its core words, with stop words removed, plurals folded and intent words set aside. Keywords join a cluster when their core words overlap enough; the strictness slider sets how much is enough. The keyword with the most volume becomes the primary keyword. Intent words choose the page type: how, what, guide and tips make a guide; best, vs and reviews make a comparison; near me and place names make a local page; cost, price and quote make a pricing page; everything else is a service page. Two clusters whose core words overlap but stay under the bar are flagged, because they are the likeliest to cannibalise each other.</p>
+  <p>Each keyword is reduced to its core words, with stop words removed, plurals folded and intent words set aside. Words that appear in most of the list, like the client's own trade, are ignored for grouping because they say nothing about which page a keyword belongs on. Keywords join a cluster only when they share an intent and their core words overlap enough; the strictness slider sets how much is enough. The keyword with the most volume becomes the primary keyword. Intent words choose the page type: how, what, guide and tips make a guide; best, vs and reviews make a comparison; near me and place names make a local page; cost, price and quote make a pricing page; everything else is a service page. Two pages with the same intent whose words overlap but stay under the bar are flagged, because they are the likeliest to cannibalise each other.</p>
   <p>It is a rough first pass an agency could run before handing the list to Adaptify's autopilot. A real version would use embeddings and SERP overlap instead of word overlap.</p>
 </section>
 <footer>Unsolicited concept by Dhruv Paleja, not affiliated with Adaptify SEO. Built as a job application for the Vibe Coder role. Portfolio: <a href="https://yatrimedia.com/#work">yatrimedia.com</a></footer>
@@ -110,32 +110,36 @@ const INTENT = [
   ['Local page', /\b(near me)\b/, 'var(--local)'],
 ];
 const stem = w => w.length > 4 && w.endsWith('ies') ? w.slice(0,-3)+'y' : (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0,-1) : w.replace(/ing$/,'') || w);
+function intentOf(kw, local){
+  for (const [n,re,col] of INTENT) if (re.test(kw)) return n;
+  return local ? 'Local page' : 'Service page';
+}
+const COLORS = {'Guide':'var(--guide)','Comparison':'var(--compare)','Pricing page':'var(--price)','Local page':'var(--local)','Service page':'var(--service)'};
 function parse(t){
-  return t.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{
+  const rows = t.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{
     const m = l.match(/^(.*?)(?:[,\t;]\s*([\d.,kK]+))?$/);
     let kw = m[1].trim().toLowerCase(), v = 0;
     if (m[2]) { const s = m[2].replace(/,/g,''); v = /k$/i.test(s) ? parseFloat(s)*1000 : parseFloat(s) || 0; }
     const words = kw.replace(/[^a-z0-9\s-]/g,' ').split(/\s+/).filter(Boolean);
-    const core = [...new Set(words.filter(w=>!STOP.has(w) && !PLACES.has(w)).map(stem))];
+    const plain = words.filter(w=>!STOP.has(w) && !PLACES.has(w));
+    const core = [...new Set(plain.map(stem))];
     const local = words.some(w=>PLACES.has(w));
-    return {kw, v, core, local};
+    return {kw, v, core, plain, local, intent: intentOf(kw, local)};
   });
+  // words in most of the list (the client's own trade, e.g. "roof") say nothing about which page a keyword belongs on
+  const df = {}; rows.forEach(r=>r.core.forEach(w=>df[w]=(df[w]||0)+1));
+  const domain = new Set(Object.keys(df).filter(w=>rows.length>=6 && df[w]/rows.length>=0.4));
+  rows.forEach(r=>{ const s=r.core.filter(w=>!domain.has(w)); r.sim = s.length? s : r.core; });
+  return {rows, domain};
 }
 const jac = (a,b) => { const A=new Set(a), B=new Set(b); let i=0; A.forEach(x=>{if(B.has(x))i++}); const u=A.size+B.size-i; return u? i/u : 0; };
-function typeOf(c){
-  const all = c.items.map(x=>x.kw).join(' | ');
-  const p = c.items[0].kw;
-  for (const [n,re,col] of INTENT) if (re.test(p)) return [n,col];
-  if (c.items[0].local) return ['Local page','var(--local)'];
-  for (const [n,re,col] of INTENT) if (re.test(all)) return [n,col];
-  return ['Service page','var(--service)'];
-}
 const tc = s => s.replace(/\b\w/g, m=>m.toUpperCase()).replace(/\bVs\b/g,'vs');
-function h1(c,type){
-  const p = c.items[0].kw, place = (p.match(/\b(miami|florida|dade|orlando|tampa)\b/)||[])[0];
-  const core = tc(c.items[0].core.join(' '));
+function h1(c){
+  const top = c.items[0], p = top.kw, type = c.intent;
+  const place = (p.match(/\b(miami|florida|dade|orlando|tampa)\b/)||[])[0];
+  const core = tc(top.plain.join(' '));
   if (type==='Guide') return tc(p.replace(/\?$/,'')) + (/\bhow\b/.test(p)?': Step by Step':'');
-  if (type==='Comparison') return tc(p) + ': What Actually Lasts';
+  if (type==='Comparison') return tc(p) + ': What Lasts in Your Climate';
   if (type==='Pricing page') return core + ' Cost' + (place?' in '+tc(place):'') + ': Real Price Ranges';
   if (type==='Local page') return core + (place?' in '+tc(place):' Near You') + ', Fast Quotes';
   return tc(p);
@@ -143,31 +147,33 @@ function h1(c,type){
 function plan(){
   const th = parseFloat(document.getElementById('th').value);
   document.getElementById('thv').textContent = th.toFixed(2);
-  const rows = parse(document.getElementById('kw').value).sort((a,b)=>b.v-a.v);
+  const {rows} = parse(document.getElementById('kw').value);
+  rows.sort((a,b)=>b.v-a.v);
   const clusters = [];
   for (const r of rows){
     let best=null, bs=0;
-    for (const c of clusters){ const s = jac(r.core, c.core); if (s>bs){bs=s;best=c;} }
-    if (best && bs>=th) { best.items.push(r); }
-    else clusters.push({core:r.core, items:[r]});
+    for (const c of clusters){ if (c.intent!==r.intent) continue; const s = jac(r.sim, c.sim); if (s>bs){bs=s;best=c;} }
+    if (best && bs>=th) best.items.push(r);
+    else clusters.push({sim:r.sim, intent:r.intent, items:[r]});
   }
   const warns = [];
   for (let i=0;i<clusters.length;i++) for (let j=i+1;j<clusters.length;j++){
-    const s = jac(clusters[i].core, clusters[j].core);
-    if (s>=th-0.2 && s<th) warns.push([i,j]);
+    const s = jac(clusters[i].sim, clusters[j].sim);
+    const same = clusters[i].intent===clusters[j].intent;
+    if ((same && s>=Math.max(th-0.15,0.3) && s<th) || (!same && s>=0.99)) warns.push([i,j,same]);
   }
   const out = document.getElementById('out'); out.innerHTML='';
   const plans = [];
   clusters.forEach((c,i)=>{
-    const [type,col] = typeOf(c); const vol = c.items.reduce((s,x)=>s+x.v,0); const head = h1(c,type);
+    const type=c.intent, col=COLORS[type]; const vol = c.items.reduce((s,x)=>s+x.v,0); const head = h1(c);
     plans.push({type, head, primary:c.items[0].kw, vol, support:c.items.slice(1).map(x=>x.kw)});
     const d = document.createElement('article'); d.className='cluster'; d.style.setProperty('--c',col);
-    const w = warns.filter(([a,b])=>a===i||b===i).map(([a,b])=>clusters[a===i?b:a].items[0].kw);
+    const w = warns.filter(([a,b])=>a===i||b===i).map(([a,b,same])=>[clusters[a===i?b:a].items[0].kw, same]);
     d.innerHTML = `<div class="meta"><span class="type">${type}</span><span>${vol? vol.toLocaleString()+' searches / month':''}</span><span>${c.items.length} keyword${c.items.length>1?'s':''}</span></div>
       <h2>${esc(head)}</h2>
       <div class="meta">Primary keyword <span class="primary">${esc(c.items[0].kw)}</span></div>
       ${c.items.length>1?`<ul class="kw">${c.items.slice(1).map(x=>`<li>${esc(x.kw)}${x.v?` <span>${x.v.toLocaleString()}</span>`:''}</li>`).join('')}</ul>`:''}
-      ${w.length?`<div class="warn">Close to: ${w.map(esc).join('; ')}. Keep one page per intent or link them clearly.</div>`:''}`;
+      ${w.length?`<div class="warn">${w.map(([k,same])=> same? `Close to "${esc(k)}": same intent, so these two pages may compete. Merge them or make the difference obvious.` : `Same topic as "${esc(k)}" with a different intent. Build both and link them to each other.`).join('<br>')}</div>`:''}`;
     out.appendChild(d);
   });
   const tv = plans.reduce((s,p)=>s+p.vol,0);
